@@ -1,0 +1,19 @@
+utang — Third-Party Notices
+
+========================================================================
+Caramel-2 (optional `--engine caramel` runtime)
+========================================================================
+Caramel-2
+Copyright 2026 Cloudy Softwares Inc. (https://cloudy.so)
+
+This product includes Caramel-2 inference code adapted from
+https://huggingface.co/naklecha/caramel-2, developed by Cloudy
+(https://cloudy.so).
+
+Licensed under the Apache License, Version 2.0. Any redistribution,
+modification, fine-tune, or commercial deployment of Caramel-2 or its
+derivatives must retain this NOTICE file and credit Cloudy
+(https://cloudy.so) as required by Section 4(d) of the Apache License,
+Version 2.0.
+
+Distilled from VoxCPM2 by OpenBMB (Apache License 2.0).

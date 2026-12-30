@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+bench_out/
+*.wav
+!src/utang/voices/*.wav
+*.mp3
+*.m4a
+.DS_Store

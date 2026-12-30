@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "utang"
+version = "0.1.0"
+description = "Fast local English TTS & STT CLI and agent tool — MLX on Apple Silicon, ONNX in Docker/Linux."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "soundfile>=0.12",
+]
+
+[project.optional-dependencies]
+mlx = [
+    "mlx-audio>=0.4",
+]
+caramel = [
+    "mlx>=0.25",
+    "tokenizers>=0.20",
+    "numpy>=1.26",
+    "scipy>=1.16",
+    "soundfile>=0.12",
+    "pyloudnorm>=0.1.1",
+    "huggingface-hub>=0.25",
+]
+cpu = [
+    "kokoro-onnx>=0.4.9",
+    "faster-whisper>=1.1.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+utang = "utang.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/utang"]

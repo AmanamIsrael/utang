@@ -1,0 +1,13 @@
+services:
+  utang:
+    build: .
+    image: utang:latest
+    environment:
+      UTANG_CACHE_DIR: /cache
+      UTANG_CPU_THREADS: "4"
+    volumes:
+      - utang_cache:/cache
+      - .:/work
+
+volumes:
+  utang_cache:
