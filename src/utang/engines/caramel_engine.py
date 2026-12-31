@@ -12,6 +12,7 @@ import numpy as np
 
 from utang.audio import fade_edges, trim_silence
 from utang.engines.base import TranscriptResult, VoiceInfo
+from utang.engines.tinyasr_stt import DEFAULT_MODEL_FILE as TINYASR_DEFAULT_MODEL, TinyASRTranscriber
 from utang.text import strip_expressive_tags
 
 CARAMEL_REPO_ID = os.environ.get("UTANG_CARAMEL_MODEL", "naklecha/caramel-2")
@@ -98,6 +99,7 @@ class CaramelSpeechEngine:
         self,
         tts_model_id: str | None = None,
         stt_model_id: str | None = None,
+        stt_engine: str = "whisper",
         tone: str = "normal",
         best_of: int = 1,
         stream: bool = False,
@@ -109,7 +111,11 @@ class CaramelSpeechEngine:
             raise ValueError("--best-of must be between 1 and 4.")
 
         self.tts_model_id = tts_model_id or CARAMEL_REPO_ID
-        self.stt_model_id = stt_model_id or "mlx-community/whisper-large-v3-turbo-4bit"
+        self.stt_engine = stt_engine
+        if stt_engine == "tinyasr":
+            self.stt_model_id = stt_model_id or f"tinyasr/{TINYASR_DEFAULT_MODEL}"
+        else:
+            self.stt_model_id = stt_model_id or "mlx-community/whisper-large-v3-turbo-4bit"
         self.sample_rate = 48000
         self.tone = tone
         self.best_of = int(best_of)
@@ -117,6 +123,7 @@ class CaramelSpeechEngine:
         self.steps = steps
         self._runtime = None
         self._stt_delegate = None
+        self._tinyasr: TinyASRTranscriber | None = None
 
     def list_voices(self) -> list[VoiceInfo]:
         return list(BUILTIN_VOICES)
@@ -187,8 +194,19 @@ class CaramelSpeechEngine:
             return wav, self.sample_rate
         return fade_edges(trim_silence(wav, self.sample_rate), self.sample_rate), self.sample_rate
 
-    def transcribe(self, audio_path: Path, language: str = "en") -> TranscriptResult:
-        """Delegate STT to MLX Whisper if available; Caramel-2 itself is TTS-only."""
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str = "en",
+        context: str | None = None,
+    ) -> TranscriptResult:
+        """Delegate STT to tinyasr or MLX Whisper; Caramel-2 itself is TTS-only."""
+        if self.stt_engine == "tinyasr":
+            if self._tinyasr is None:
+                model_file = self.stt_model_id.removeprefix("tinyasr/") if "/" in self.stt_model_id else self.stt_model_id
+                self._tinyasr = TinyASRTranscriber(model_file=model_file)
+            return self._tinyasr.transcribe(Path(audio_path), language=language, context=context)
+
         if self._stt_delegate is None:
             if importlib.util.find_spec("mlx_audio") is not None:
                 from utang.engines.mlx_engine import MLXEngine
@@ -199,4 +217,4 @@ class CaramelSpeechEngine:
                     "Caramel-2 is a TTS-only engine. Install `utang[mlx]` or `utang[cpu]` "
                     "and run `utang listen` with `--engine auto`."
                 )
-        return self._stt_delegate.transcribe(Path(audio_path), language=language)
+        return self._stt_delegate.transcribe(Path(audio_path), language=language, context=context)

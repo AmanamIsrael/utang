@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
+import soundfile as sf
 
 from utang.audio import fade_edges, master_audio, trim_silence
 from utang.cli import build_parser
-from utang.engines import detect_engine, load_engine
+from utang.engines import detect_engine, detect_stt_engine, load_engine
 from utang.engines.base import TranscriptResult, TranscriptSegment
 from utang.engines.caramel_engine import CaramelSpeechEngine, normalize_caramel_text
+from utang.engines.tinyasr_stt import TinyASRTranscriber, group_tinyasr_segments, join_tinyasr_words
 from utang.text import (
     normalize_spoken_symbols,
     parse_document,
@@ -197,13 +202,72 @@ def test_caramel_is_opt_in_and_mocked_synthesis_works() -> None:
         CaramelSpeechEngine(best_of=5)
 
 
+def test_tinyasr_stt_selection_and_formatting() -> None:
+    with mock.patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("UTANG_STT_ENGINE", None)
+        with mock.patch("utang.engines.find_tinyasr_library", return_value=Path("/usr/local/lib/libtinyasr.so")):
+            assert detect_stt_engine("onnx", "auto") == "tinyasr"
+            assert detect_stt_engine("mlx", "auto") == "whisper"
+            assert detect_stt_engine("mlx", "tinyasr") == "tinyasr"
+            assert detect_stt_engine("onnx", "whisper") == "whisper"
+        with mock.patch("utang.engines.find_tinyasr_library", return_value=None):
+            assert detect_stt_engine("onnx", "auto") == "whisper"
+
+    words = [
+        {"text": "Welcome", "start": 0.1, "end": 0.4},
+        {"text": "to", "start": 0.4, "end": 0.5},
+        {"text": "Zorvia.", "start": 0.5, "end": 1.0},
+        {"text": "\n\n", "start": 1.0, "end": 1.0, "join": True},
+        {"text": "Second", "start": 1.8, "end": 2.1},
+        {"text": "paragraph.", "start": 2.1, "end": 2.6},
+    ]
+    assert join_tinyasr_words(words) == "Welcome to Zorvia.\n\nSecond paragraph."
+    segs = group_tinyasr_segments(words)
+    assert len(segs) == 2
+    assert segs[0].text == "Welcome to Zorvia."
+    assert segs[1].text == "Second paragraph."
+    assert segs[0].start == 0.1 and segs[0].end == 1.0
+
+
+def test_tinyasr_transcriber_mocked_context_and_decode() -> None:
+    transcriber = TinyASRTranscriber(lib_path=Path("/fake/libtinyasr.so"))
+    fake_lib = mock.MagicMock()
+    fake_lib.tinyasr_file_new.return_value = 123
+    fake_payload = json.dumps(
+        [
+            {"text": "Welcome", "start": 0.0, "end": 0.4},
+            {"text": "to", "start": 0.4, "end": 0.5},
+            {"text": "Zorvia.", "start": 0.5, "end": 0.9},
+        ]
+    ).encode("utf-8")
+    # Return payload once after finish, None otherwise
+    fake_lib.tinyasr_file_next.side_effect = [None, fake_payload, None]
+    transcriber._lib = fake_lib
+    transcriber._models_ptr = 456
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+        wav_path = Path(tf.name)
+    try:
+        sf.write(wav_path, np.zeros(16000, dtype=np.float32), 16000, subtype="PCM_16")
+        res = transcriber.transcribe(wav_path, language="en", context="Zorvia")
+    finally:
+        wav_path.unlink(missing_ok=True)
+        transcriber._models_ptr = None
+
+    assert res.engine == "tinyasr"
+    assert res.text == "Welcome to Zorvia."
+    assert len(res.segments) == 1
+    fake_lib.tinyasr_file_set_context.assert_called_once()
+    fake_lib.tinyasr_file_free.assert_called_once_with(123)
+
+
 def test_cli_parser_subcommands() -> None:
     ap = build_parser()
     a1 = ap.parse_args(["say", "Hello", "--voice", "male", "-o", "out.wav"])
-    assert a1.command == "say" and a1.voice == "male" and a1.engine == "auto"
+    assert a1.command == "say" and a1.voice == "male" and a1.engine == "auto" and a1.stt_engine == "auto"
     a2 = ap.parse_args(["podcast", "ep.txt", "-o", "ep.mp3", "--speaker", "host=ref.wav"])
     assert a2.command == "podcast" and a2.speaker == ["host=ref.wav"]
-    a3 = ap.parse_args(["listen", "clip.wav", "--format", "srt"])
-    assert a3.command == "listen" and a3.format == "srt"
+    a3 = ap.parse_args(["--stt-engine", "tinyasr", "listen", "clip.wav", "--format", "srt", "--context", "Zorvia"])
+    assert a3.command == "listen" and a3.stt_engine == "tinyasr" and a3.format == "srt" and a3.context == "Zorvia"
     a4 = ap.parse_args(["--engine", "caramel", "say", "Hi", "--tone", "excited", "--best-of", "4", "--stream"])
     assert a4.engine == "caramel" and a4.tone == "excited" and a4.best_of == 4 and a4.stream is True

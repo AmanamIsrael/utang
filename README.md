@@ -6,9 +6,9 @@ Four commands cover the full workflow:
 - **`say`** — speak a short alert or render a quick clip (`female`, `male`, or custom `--ref` voice cloning on Mac).
 - **`read`** — narrate long Markdown docs, PRs, tables, and research notes with automatic chunking and loudness mastering.
 - **`podcast`** — render two-host scripts (`[female]` / `[male]`, `[beat]`, `[section]`, `[pause 0.8s]`).
-- **`listen`** — transcribe `.wav`, `.mp3`, `.m4a`, `.ogg`, or `.webm` files to text, JSON, or SRT subtitles.
+- **`listen`** — transcribe `.wav`, `.mp3`, `.m4a`, `.ogg`, or `.webm` files to text, JSON, or SRT subtitles (with optional `--context` hotwords).
 
-`utang` auto-selects **MLX** (`Chatterbox-Turbo 8-bit` + `Whisper Large v3 Turbo 4-bit`) on Apple Silicon and **ONNX CPU** (`Kokoro-82M int8` + `Faster-Whisper int8`) on Linux/Docker. An optional **`--engine caramel`** backend (`naklecha/caramel-2`, Apache 2.0) is available on Apple Silicon for 48 kHz conversational tone and streaming.
+`utang` auto-selects **MLX** (`Chatterbox-Turbo 8-bit` + `Whisper Large v3 Turbo 4-bit`) on Apple Silicon and **ONNX + tinyasr** (`Kokoro-82M int8` TTS + `tinyasr` INT4 Zipformer STT, with `Faster-Whisper` fallback) in Docker/Linux. An optional **`--engine caramel`** TTS backend (`naklecha/caramel-2`, Apache 2.0) and opt-in **`--stt-engine tinyasr`** are also available on Apple Silicon.
 
 ---
 
@@ -33,6 +33,8 @@ uv pip install ".[mlx,caramel]"
 ```
 
 ### Docker (Linux / Mac, pure CPU, no GPU needed)
+
+Ships `Kokoro-82M int8` TTS and prebuilt **`tinyasr`** STT (`~34 MiB` model, auto-paragraphs, word timestamps, `--context` biasing):
 
 ```bash
 docker build -t utang:latest .
@@ -81,8 +83,8 @@ utang read notes.md --voice male -o briefing.mp3
 # Render a two-host podcast
 utang podcast script.txt -o episode.wav
 
-# Transcribe audio to text, SRT, or JSON
-utang listen recording.m4a --format srt -o recording.srt
+# Transcribe audio to text, SRT, or JSON (with optional proper-noun biasing)
+utang listen recording.m4a --context "Zorvia, IndexedDB" --format srt -o recording.srt
 
 # Optional Caramel-2 conversational tone / streaming (Apple Silicon)
 utang --engine caramel say "Hold on, let me check that." --tone thinking --stream -o check.wav
@@ -94,4 +96,4 @@ utang bench
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) for third-party model attributions (Chatterbox-Turbo: MIT, Kokoro-82M: Apache 2.0, Whisper: MIT, optional Caramel-2: Apache 2.0 by Cloudy).
+MIT. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) for third-party model attributions (Chatterbox-Turbo: MIT, Kokoro-82M: Apache 2.0, Whisper: MIT, tinyasr: Apache 2.0, optional Caramel-2: Apache 2.0 by Cloudy).

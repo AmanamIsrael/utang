@@ -11,6 +11,7 @@ import soundfile as sf
 
 from utang.audio import ensure_wav_16k, fade_edges, trim_silence
 from utang.engines.base import TranscriptResult, TranscriptSegment, VoiceInfo
+from utang.engines.tinyasr_stt import DEFAULT_MODEL_FILE as TINYASR_DEFAULT_MODEL, TinyASRTranscriber
 
 DEFAULT_TTS_MODEL = os.environ.get("UTANG_MLX_TTS_MODEL", "mlx-community/chatterbox-turbo-8bit")
 DEFAULT_STT_MODEL = os.environ.get("UTANG_MLX_STT_MODEL", "mlx-community/whisper-large-v3-turbo-4bit")
@@ -42,12 +43,18 @@ class MLXEngine:
         self,
         tts_model_id: str | None = None,
         stt_model_id: str | None = None,
+        stt_engine: str = "whisper",
     ) -> None:
         self.tts_model_id = tts_model_id or DEFAULT_TTS_MODEL
-        self.stt_model_id = stt_model_id or DEFAULT_STT_MODEL
+        self.stt_engine = stt_engine
+        if stt_engine == "tinyasr":
+            self.stt_model_id = stt_model_id or f"tinyasr/{TINYASR_DEFAULT_MODEL}"
+        else:
+            self.stt_model_id = stt_model_id or DEFAULT_STT_MODEL
         self.sample_rate = 24000
         self._tts = None
         self._stt = None
+        self._tinyasr: TinyASRTranscriber | None = None
         self._default_conds = None
         self._cond_cache: dict[str, object] = {}
 
@@ -118,7 +125,18 @@ class MLXEngine:
         wav = fade_edges(trim_silence(wav, sr), sr)
         return wav, sr
 
-    def transcribe(self, audio_path: Path, language: str = "en") -> TranscriptResult:
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str = "en",
+        context: str | None = None,
+    ) -> TranscriptResult:
+        if self.stt_engine == "tinyasr":
+            if self._tinyasr is None:
+                model_file = self.stt_model_id.removeprefix("tinyasr/") if "/" in self.stt_model_id else self.stt_model_id
+                self._tinyasr = TinyASRTranscriber(model_file=model_file)
+            return self._tinyasr.transcribe(Path(audio_path), language=language, context=context)
+
         wav16, is_temp = ensure_wav_16k(Path(audio_path))
         try:
             dur = float(sf.info(str(wav16)).duration)

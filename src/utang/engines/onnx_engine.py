@@ -12,6 +12,7 @@ import soundfile as sf
 
 from utang.audio import ensure_wav_16k, fade_edges, trim_silence
 from utang.engines.base import TranscriptResult, TranscriptSegment, VoiceInfo
+from utang.engines.tinyasr_stt import DEFAULT_MODEL_FILE as TINYASR_DEFAULT_MODEL, TinyASRTranscriber
 from utang.text import strip_expressive_tags
 
 KOKORO_RELEASE_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
@@ -60,12 +61,18 @@ class ONNXEngine:
         self,
         tts_model_id: str | None = None,
         stt_model_id: str | None = None,
+        stt_engine: str = "whisper",
     ) -> None:
         self.tts_model_id = tts_model_id or KOKORO_MODEL_FILE
-        self.stt_model_id = stt_model_id or DEFAULT_STT_MODEL
+        self.stt_engine = stt_engine
+        if stt_engine == "tinyasr":
+            self.stt_model_id = stt_model_id or f"tinyasr/{TINYASR_DEFAULT_MODEL}"
+        else:
+            self.stt_model_id = stt_model_id or DEFAULT_STT_MODEL
         self.sample_rate = 24000
         self._kokoro = None
         self._whisper = None
+        self._tinyasr: TinyASRTranscriber | None = None
 
     def list_voices(self) -> list[VoiceInfo]:
         return list(BUILTIN_VOICES)
@@ -123,7 +130,18 @@ class ONNXEngine:
         self.sample_rate = int(sr)
         return fade_edges(trim_silence(wav, self.sample_rate), self.sample_rate), self.sample_rate
 
-    def transcribe(self, audio_path: Path, language: str = "en") -> TranscriptResult:
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str = "en",
+        context: str | None = None,
+    ) -> TranscriptResult:
+        if self.stt_engine == "tinyasr":
+            if self._tinyasr is None:
+                model_file = self.stt_model_id.removeprefix("tinyasr/") if "/" in self.stt_model_id else self.stt_model_id
+                self._tinyasr = TinyASRTranscriber(model_file=model_file)
+            return self._tinyasr.transcribe(Path(audio_path), language=language, context=context)
+
         wav16, is_temp = ensure_wav_16k(Path(audio_path))
         try:
             audio_arr, _ = sf.read(str(wav16), dtype="float32", always_2d=False)
@@ -132,7 +150,10 @@ class ONNXEngine:
             dur = len(audio_arr) / 16000.0
             model = self._get_stt()
             t0 = time.perf_counter()
-            raw_segs, info = model.transcribe(audio_arr, language=language, beam_size=3, vad_filter=True)
+            kwargs: dict = {"language": language, "beam_size": 3, "vad_filter": True}
+            if context and context.strip():
+                kwargs["initial_prompt"] = context.strip()
+            raw_segs, info = model.transcribe(audio_arr, **kwargs)
             segments: list[TranscriptSegment] = []
             parts: list[str] = []
             for seg in raw_segs:

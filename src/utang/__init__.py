@@ -136,10 +136,11 @@ def render_podcast(
 def transcribe(
     audio_path: Path,
     language: str = "en",
+    context: str | None = None,
     engine: SpeechEngine | None = None,
 ) -> TranscriptResult:
     eng = engine or load_engine()
-    return eng.transcribe(Path(audio_path), language=language)
+    return eng.transcribe(Path(audio_path), language=language, context=context)
 
 
 __all__ = [

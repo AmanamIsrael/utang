@@ -71,4 +71,9 @@ class SpeechEngine(Protocol):
         speed: float = 1.0,
     ) -> tuple[np.ndarray, int]: ...
 
-    def transcribe(self, audio_path: Path, language: str = "en") -> TranscriptResult: ...
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str = "en",
+        context: str | None = None,
+    ) -> TranscriptResult: ...
