@@ -14,7 +14,9 @@ from pathlib import Path
 
 from utang import __version__, detect_engine, load_engine, read_document, render_podcast, speak, transcribe
 from utang.audio import play_audio
+from utang.engines import detect_stt_engine
 from utang.engines.caramel_engine import CARAMEL_TONES
+from utang.engines.tinyasr_stt import find_tinyasr_library
 
 
 def _parse_speaker_refs(pairs: list[str] | None) -> dict[str, Path]:
@@ -41,6 +43,7 @@ def _load_tts_engine(args: argparse.Namespace):
         args.engine,
         tts_model=args.tts_model,
         stt_model=args.stt_model,
+        stt_engine=args.stt_engine,
         tone=getattr(args, "tone", "normal"),
         best_of=getattr(args, "best_of", 1),
         stream=getattr(args, "stream", False),
@@ -177,8 +180,8 @@ def _cmd_listen(args: argparse.Namespace) -> int:
     if not audio_path.is_file():
         raise SystemExit(f"Audio file not found: {audio_path}")
 
-    engine = load_engine(args.engine, stt_model=args.stt_model)
-    res = transcribe(audio_path, language=args.language, engine=engine)
+    engine = load_engine(args.engine, stt_model=args.stt_model, stt_engine=args.stt_engine)
+    res = transcribe(audio_path, language=args.language, context=args.context, engine=engine)
 
     if args.format == "json":
         payload = {
@@ -237,22 +240,27 @@ def _cmd_voices(args: argparse.Namespace) -> int:
 def _cmd_doctor(args: argparse.Namespace) -> int:
     try:
         active = detect_engine() if args.engine == "auto" else args.engine
-        eng = load_engine(active, tts_model=args.tts_model, stt_model=args.stt_model)
+        active_stt = detect_stt_engine(active, args.stt_engine)
+        eng = load_engine(active, tts_model=args.tts_model, stt_model=args.stt_model, stt_engine=active_stt)
         tts_model = eng.tts_model_id
         stt_model = eng.stt_model_id
     except Exception as exc:
         active = f"unavailable ({exc})"
+        active_stt = "-"
         tts_model = "-"
         stt_model = "-"
 
+    tiny_lib = find_tinyasr_library()
     info = {
         "version": __version__,
         "platform": f"{platform.system()} {platform.machine()}",
         "python": platform.python_version(),
         "cpu_count": os.cpu_count(),
         "active_engine": active,
+        "stt_engine": active_stt,
         "tts_model": tts_model,
         "stt_model": stt_model,
+        "tinyasr_lib": str(tiny_lib) if tiny_lib else "not installed",
         "ffmpeg": shutil.which("ffmpeg") or "missing",
         "cache_dir": os.environ.get("UTANG_CACHE_DIR", str(Path.home() / ".cache" / "utang")),
     }
@@ -322,6 +330,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["auto", "mlx", "onnx", "caramel"],
         help="Speech backend (default: auto -> mlx on Apple Silicon, onnx on Linux/Docker; caramel is opt-in)",
     )
+    ap.add_argument(
+        "--stt-engine",
+        default="auto",
+        choices=["auto", "tinyasr", "whisper"],
+        help="STT backend (default: auto -> tinyasr in Docker/when installed on CPU, whisper on Apple Silicon)",
+    )
     ap.add_argument("--tts-model", default=None, help="Override TTS model ID")
     ap.add_argument("--stt-model", default=None, help="Override STT model ID")
 
@@ -366,6 +380,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stt.add_argument("-f", "--format", default="txt", choices=["txt", "json", "srt"], help="Output format")
     p_stt.add_argument("-o", "--out", default=None, help="Write transcript to file instead of stdout")
     p_stt.add_argument("--language", default="en", help="Language code (default: en)")
+    p_stt.add_argument("--context", default=None, help="Optional proper nouns / domain terms to bias recognition")
     p_stt.set_defaults(func=_cmd_listen)
 
     p_voices = sub.add_parser("voices", help="List available voices for the active engine")

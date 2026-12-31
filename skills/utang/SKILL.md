@@ -8,8 +8,10 @@ description: Fast local English TTS and STT via the `utang` CLI (Apple Silicon M
 `utang` gives you fast, offline English speech synthesis (`say`, `read`, `podcast`) and transcription (`listen`) with zero API keys.
 
 - **Default on Apple Silicon (`--engine auto` → `mlx`):** Chatterbox-Turbo 8-bit TTS (`female`, `male`, plus `--ref <wav>` voice cloning and `[chuckle]`/`[sigh]` cues) + Whisper Large v3 Turbo 4-bit STT. Best for technical docs, numbers, voice cloning, and explainers.
-- **Default on Linux / Docker (`--engine auto` → `onnx`):** Kokoro-82M int8 TTS (`female`, `male`, `female-uk`, `male-uk`) + Faster-Whisper int8 STT. Fast pure CPU, zero PyTorch.
-- **Optional on Apple Silicon (`--engine caramel`):** Caramel-2 (`naklecha/caramel-2`, Apache 2.0, 48 kHz). Opt-in Mac-only engine for conversational tone (`--tone normal|thinking|happy|excited|serious|shout`) and low-latency streaming (`--stream`, `steps=7`). Requires `utang[caramel]` (`~2.2 GB` weights downloaded on first use). Keep default `mlx`/`onnx` for technical docs, dense numbers, voice cloning, and Docker/Linux.
+- **Default on Linux / Docker (`--engine auto` → `onnx`):** Kokoro-82M int8 TTS (`female`, `male`, `female-uk`, `male-uk`) + **`tinyasr` INT4 Zipformer STT** (`~34 MiB`, auto-paragraphs, word timestamps, `--context` hotword biasing; falls back to Faster-Whisper if `libtinyasr` is absent). Fast pure CPU, zero PyTorch.
+- **Optional on Apple Silicon (`--engine caramel` / `--stt-engine tinyasr`):**
+  - `--engine caramel`: Caramel-2 (`naklecha/caramel-2`, Apache 2.0, 48 kHz) for conversational tone (`--tone normal|thinking|happy|excited|serious|shout`) and low-latency streaming (`--stream`, `steps=7`). Requires `utang[caramel]`.
+  - `--stt-engine tinyasr`: ultra-fast CPU STT (`~110–150× RT`, `0.14s` load, auto-paragraphs, `--context` biasing) if `libtinyasr` is installed (`UTANG_TINYASR_LIB`). Use `--stt-engine whisper` when you want max technical-jargon accuracy without hotwords.
 
 ## Check availability first
 
@@ -115,6 +117,8 @@ utang podcast script.txt \
 
 ```bash
 utang listen interview.m4a
+utang listen interview.m4a --context "Zorvia, IndexedDB, Paystack"
 utang listen interview.m4a --format srt -o interview.srt
 utang listen interview.m4a --format json
+utang --stt-engine tinyasr listen long_call.m4a   # ultra-fast CPU STT with auto-paragraphs
 ```
